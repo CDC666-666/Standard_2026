@@ -8,6 +8,7 @@ depends: []
 // clang-format on
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -20,6 +21,7 @@ depends: []
 #include "Referee.hpp"
 #include "cycle_value.hpp"
 #include "event.hpp"
+#include "gpio.hpp"
 #include "libxr_def.hpp"
 #include "libxr_rw.hpp"
 #include "libxr_time.hpp"
@@ -28,7 +30,6 @@ depends: []
 #include "timebase.hpp"
 
 #define M3508_NM_TO_LSB_RATIO 52437.5f /* 3508转子扭矩转化为电机控制单位的比例 */
-#define GM6020_NM_TO_LSB_RATIO 7370.0f /* 6020转子扭矩转化为电机控制单位的比例 */
 
 #define HELM_CHASSIS_MAX_POWER 100
 
@@ -42,6 +43,15 @@ class Chassis;
 class Helm
 {
  public:
+  /**
+   * @brief 四路光电门的原始电平，按 wheel0 到 wheel3 排列。
+   *        Raw photogate levels in wheel order. Blocked = 0, clear = 1.
+   */
+  struct Photogate
+  {
+    bool level[4]{};  ///< 遮挡为 false（0），通光为 true（1）。
+  };
+
   /**
    * @brief 底盘几何、动力与小陀螺缩放参数。
    *        Chassis geometry, dynamics and spin-scaling parameters.
@@ -76,6 +86,9 @@ class Helm
     ///< High buffer energy threshold (J)
     float rotor_scale_lpf_alpha = 0.2f;  ///< 动态缩放的一阶低通系数
     ///< First-order low-pass coefficient of the dynamic scale
+    float steering_ratio = 8.0f;  ///< 转子每转动此圈数，舵轴转动一圈。
+    // 下标 0～3 对应 wheel0～wheel3，分别通过这些 GPIO 指针读取 steer0～steer3 的电平。
+    std::array<LibXR::GPIO*, 4> photogate_inputs{};
   };
   /**
    * @brief 底盘模式。
@@ -89,8 +102,9 @@ class Helm
     ///< Independent: translation in the chassis frame
     ROTOR,  ///< 小陀螺：底盘旋转，平移相对云台坐标系
     ///< Spin: the chassis rotates, translation in the gimbal frame
-    FOLLOW  ///< 跟随：底盘跟随云台 yaw，平移相对云台坐标系
+    FOLLOW, ///< 跟随：底盘跟随云台 yaw，平移相对云台坐标系
     ///< Follow: the chassis follows the gimbal yaw, translation in the gimbal frame
+    INIT  ///< 内部初始化模式，驱动轮放松
   };
 
   /**
@@ -228,7 +242,7 @@ class Helm
     for (int i = 0; i < 4; i++)
     {
       motor_steer_cmd_[i].mode = Motor::ControlMode::MODE_TORQUE;
-      motor_steer_cmd_[i].reduction_ratio = 1.0f;
+      motor_steer_cmd_[i].reduction_ratio = 8.0f;
       motor_steer_cmd_[i].torque = 0.0f;
       motor_steer_cmd_[i].position = 0.0f;
       motor_steer_cmd_[i].velocity = 0.0f;
@@ -326,6 +340,10 @@ class Helm
 
     for (int i = 0; i < 4; i++)
     {
+      if (PARAM.photogate_inputs[i] != nullptr)
+      {
+        photogate_.level[i] = PARAM.photogate_inputs[i]->Read();
+      }
       motor_wheel_[i]->Update();
       motor_steer_[i]->Update();
       motor_wheel_feedback_[i] = motor_wheel_[i]->GetFeedback();
@@ -393,18 +411,11 @@ class Helm
       motor_data_.rotorspeed_rpm_3508[i] = motor_wheel_feedback_[i].velocity;
       motor_data_.output_current_3508[i] =
           motor_wheel_feedback_[i].torque * M3508_NM_TO_LSB_RATIO;
-
-      motor_data_.rotorspeed_rpm_6020[i] = motor_steer_feedback_[i].velocity;
-      motor_data_.output_current_6020[i] =
-          motor_steer_feedback_[i].torque * GM6020_NM_TO_LSB_RATIO;
     }
 
     /* 第一次设置: 反馈数据用于 RLS 参数估计 */
     power_control_->SetMotorData3508(motor_data_.output_current_3508,
                                      motor_data_.rotorspeed_rpm_3508);
-
-    power_control_->SetMotorData6020(motor_data_.output_current_6020,
-                                     motor_data_.rotorspeed_rpm_6020);
 
     power_control_->CalculatePowerControlParam();
 
@@ -419,23 +430,10 @@ class Helm
       motor_data_.output_current_3508[i] =
           std::clamp(wheel_out_[i] * M3508_NM_TO_LSB_RATIO / PARAM.reduction_ratio,
                      -16384.0f, 16384.0f);
-      motor_data_.output_current_6020[i] =
-          std::clamp(steer_out_[i] * GM6020_NM_TO_LSB_RATIO, -16384.0f, 16384.0f);
-    }
-
-    /* 计算 6020 舵向速度跟踪误差 */
-    float speed_error_6020[4];
-    for (int i = 0; i < 4; i++)
-    {
-      speed_error_6020[i] = steer_angle_[i] - motor_steer_feedback_[i].velocity *
-                                                  static_cast<float>(LibXR::TWO_PI) /
-                                                  60.0f;
     }
 
     power_control_->SetMotorData3508(motor_data_.output_current_3508,
                                      motor_data_.rotorspeed_rpm_3508, speed_error_3508);
-    power_control_->SetMotorData6020(motor_data_.output_current_6020,
-                                     motor_data_.rotorspeed_rpm_6020, speed_error_6020);
 
     auto now_ms = LibXR::Timebase::GetMilliseconds();
     bool referee_online = (now_ms - referee_last_rx_time_).ToSecondf() <= 1.0f;
@@ -572,18 +570,18 @@ class Helm
     }
 
     /* 舵向差超过 90 度时反转轮电机, 减少舵向转动 */
-    for (int i = 0; i < 4; i++)
-    {
-      if (fabs(LibXR::CycleValue(motor_steer_feedback_[i].abs_angle - zero_[i]) -
-               target_angle_[i]) > M_PI_2)
-      {
-        motor_reverse_[i] = true;
-      }
-      else
-      {
-        motor_reverse_[i] = false;
-      }
-    }
+    // for (int i = 0; i < 4; i++)
+    // {
+    //   if (fabs(LibXR::CycleValue(motor_steer_feedback_[i].abs_angle - zero_[i]) -
+    //            target_angle_[i]) > M_PI_2)
+    //   {
+    //     motor_reverse_[i] = true;
+    //   }
+    //   else
+    //   {
+    //     motor_reverse_[i] = false;
+    //   }
+    // }
 
     /* 根据反转状态计算轮电机和舵向电机输出 */
     for (int i = 0; i < 4; i++)
@@ -593,25 +591,25 @@ class Helm
         wheel_out_[i] = pid_wheel_speed_[i].Calculate(
             -target_speed_[i], motor_wheel_feedback_[i].velocity, dt_);
 
-        steer_angle_[i] = pid_steer_angle_[i].Calculate(
-            LibXR::CycleValue<float>(target_angle_[i] + static_cast<float>(M_PI) +
-                                     zero_[i]),
-            motor_steer_feedback_[i].abs_angle, dt_);
-        steer_out_[i] = pid_steer_speed_[i].Calculate(
-            steer_angle_[i],
-            motor_steer_feedback_[i].velocity * static_cast<float>(LibXR::TWO_PI) / 60.0f,
-            dt_);
+        // steer_angle_[i] = pid_steer_angle_[i].Calculate(
+        //     LibXR::CycleValue<float>(target_angle_[i] + static_cast<float>(M_PI) +
+        //                              zero_[i]),
+        //     motor_steer_feedback_[i].abs_angle, dt_);
+        // steer_out_[i] = pid_steer_speed_[i].Calculate(
+        //     steer_angle_[i],
+        //     motor_steer_feedback_[i].velocity * static_cast<float>(LibXR::TWO_PI) / 60.0f,
+        //     dt_);
       }
       else
       {
-        wheel_out_[i] = pid_wheel_speed_[i].Calculate(
-            target_speed_[i], motor_wheel_feedback_[i].velocity, dt_);
-        steer_angle_[i] = pid_steer_angle_[i].Calculate(
-            target_angle_[i] + zero_[i], motor_steer_feedback_[i].abs_angle, dt_);
-        steer_out_[i] = pid_steer_speed_[i].Calculate(
-            steer_angle_[i],
-            motor_steer_feedback_[i].velocity * static_cast<float>(LibXR::TWO_PI) / 60.0f,
-            dt_);
+        // wheel_out_[i] = pid_wheel_speed_[i].Calculate(
+        //     target_speed_[i], motor_wheel_feedback_[i].velocity, dt_);
+        // steer_angle_[i] = pid_steer_angle_[i].Calculate(
+        //     target_angle_[i] + zero_[i], motor_steer_feedback_[i].abs_angle, dt_);
+        // steer_out_[i] = pid_steer_speed_[i].Calculate(
+        //     steer_angle_[i],
+        //     motor_steer_feedback_[i].velocity * static_cast<float>(LibXR::TWO_PI) / 60.0f,
+        //     dt_);
       }
     }
   }
@@ -629,9 +627,9 @@ class Helm
         wheel_out_[i] = std::clamp(power_control_data_.new_output_current_3508[i] /
                                        M3508_NM_TO_LSB_RATIO * PARAM.reduction_ratio,
                                    -4.4f, 4.4f);
-        steer_out_[i] = static_cast<float>(std ::clamp(
-            power_control_data_.new_output_current_6020[i] / GM6020_NM_TO_LSB_RATIO * 1.0,
-            -2.5, 2.5));
+        // steer_out_[i] = static_cast<float>(std ::clamp(
+        //     power_control_data_.new_output_current_6020[i] / GM6020_NM_TO_LSB_RATIO * 1.0,
+        //     -2.5, 2.5));
       }
     }
 
@@ -656,13 +654,13 @@ class Helm
 
  private:
   const ChassisParam PARAM;
+  Photogate photogate_{};
 
   float target_vx_ = 0.0f;
   float target_vy_ = 0.0f;
   float target_omega_ = 0.0f;
 
   bool motor_reverse_[4]{false, false, false, false};
-  LibXR::CycleValue<float> zero_[4] = {1.10063124, 2.05323339, 3.2244277, 0.979446769};
   float current_yaw_ = 0.0f;
   float delta_yaw_ = 0.0f;
 
@@ -673,7 +671,6 @@ class Helm
   /* 轮与舵向电机的输出 */
   float wheel_out_[4] = {0.0f, 0.0f, 0.0f, 0.0f};
   float steer_out_[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-  float steer_angle_[4] = {0.0, 0.0, 0.0, 0.0};
 
   float motor_max_speed_ = 9000.0;
 

@@ -90,7 +90,7 @@ modules:
       - is_helm: true
       - chassis_static_power_loss: 5.5
       - motor_count_3508: 4
-      - motor_count_6020: 4
+      - motor_count_6020: 0 # Helm power control covers the drive motors.
   - module: QDU-Robomaster/Gimbal
     id: gimbal
     args:
@@ -123,7 +123,7 @@ modules:
   - module: QDU-Robomaster/RMMotor
     id: motor_wheel_0
     args:
-      - can_bus: can1
+      - can_bus: can2
       - param:
           model: RMMotor::Model::MOTOR_M3508
           reverse: false
@@ -135,7 +135,7 @@ modules:
       - param:
           model: RMMotor::Model::MOTOR_M3508
           reverse: false
-          feedback_id: 513
+          feedback_id: 516
   - module: QDU-Robomaster/RMMotor
     id: motor_wheel_2
     args:
@@ -147,43 +147,43 @@ modules:
   - module: QDU-Robomaster/RMMotor
     id: motor_wheel_3
     args:
+      - can_bus: can2
+      - param:
+          model: RMMotor::Model::MOTOR_M3508
+          reverse: false
+          feedback_id: 514
+  - module: QDU-Robomaster/RMMotor
+    id: motor_steer_0
+    args:
+      - can_bus: can2
+      - param:
+          model: RMMotor::Model::MOTOR_M3508
+          reverse: false
+          feedback_id: 515
+  - module: QDU-Robomaster/RMMotor
+    id: motor_steer_1
+    args:
       - can_bus: can1
       - param:
           model: RMMotor::Model::MOTOR_M3508
           reverse: false
           feedback_id: 515
   - module: QDU-Robomaster/RMMotor
-    id: motor_steer_0
-    args:
-      - can_bus: can3
-      - param:
-          model: RMMotor::Model::MOTOR_GM6020
-          reverse: false
-          feedback_id: 520
-  - module: QDU-Robomaster/RMMotor
-    id: motor_steer_1
-    args:
-      - can_bus: can3
-      - param:
-          model: RMMotor::Model::MOTOR_GM6020
-          reverse: false
-          feedback_id: 517
-  - module: QDU-Robomaster/RMMotor
     id: motor_steer_2
     args:
-      - can_bus: can3
+      - can_bus: can1
       - param:
-          model: RMMotor::Model::MOTOR_GM6020
+          model: RMMotor::Model::MOTOR_M3508
           reverse: false
-          feedback_id: 518
+          feedback_id: 513
   - module: QDU-Robomaster/RMMotor
     id: motor_steer_3
     args:
-      - can_bus: can3
+      - can_bus: can2
       - param:
-          model: RMMotor::Model::MOTOR_GM6020
+          model: RMMotor::Model::MOTOR_M3508
           reverse: false
-          feedback_id: 519
+          feedback_id: 513
   - module: QDU-Robomaster/Chassis
     id: helm_chassis
     template_args:
@@ -217,6 +217,7 @@ modules:
             rotor_buffer_low_j: 35.0
             rotor_buffer_high_j: 70.0
             rotor_scale_lpf_alpha: 0.2
+            steering_ratio: 8.0
           pid_follow: '{.p = 1.0, .cycle = true}'
           pid_velocity_x: '{.k = 0.0015, .p = 14.0}'
           pid_velocity_y: '{.k = 0.0015, .p = 14.0}'
@@ -225,10 +226,10 @@ modules:
           pid_wheel_speed_1: '{.k = 0.001, .p = 5.0}'
           pid_wheel_speed_2: '{.k = 0.001, .p = 5.0}'
           pid_wheel_speed_3: '{.k = 0.001, .p = 5.0}'
-          pid_steer_angle_0: '{.p = 50.0, .cycle = true}'
-          pid_steer_angle_1: '{.p = 50.0, .cycle = true}'
-          pid_steer_angle_2: '{.p = 50.0, .cycle = true}'
-          pid_steer_angle_3: '{.p = 50.0, .cycle = true}'
+          pid_steer_angle_0: '{.p = 50.0, .cycle = false}'
+          pid_steer_angle_1: '{.p = 50.0, .cycle = false}'
+          pid_steer_angle_2: '{.p = 50.0, .cycle = false}'
+          pid_steer_angle_3: '{.p = 50.0, .cycle = false}'
           pid_steer_speed_0: '{.p = 0.15}'
           pid_steer_speed_1: '{.p = 0.15}'
           pid_steer_speed_2: '{.p = 0.15}'
@@ -237,6 +238,10 @@ modules:
           chassis_cmd_topic_name: "chassis_cmd"
           chassis_ref_topic_name: "chassis_ref"
           gimbal_euler_topic_name: "gimbal_euler"
+      - photogate_0: '&steer0'
+      - photogate_1: '&steer1'
+      - photogate_2: '&steer2'
+      - photogate_3: '&steer3'
   - module: QDU-Robomaster/EventBinder
     id: event_binder
     args:

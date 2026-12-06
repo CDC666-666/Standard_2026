@@ -48,10 +48,15 @@ extern "C" void app_main(void)
   static STM32PowerManager power_manager;
 
   // GPIO
+  static STM32GPIO power_5v_en(power_5v_en_GPIO_Port, power_5v_en_Pin);
   static STM32GPIO imu_accl_cs(imu_accl_cs_GPIO_Port, imu_accl_cs_Pin);
   static STM32GPIO imu_gyro_cs(imu_gyro_cs_GPIO_Port, imu_gyro_cs_Pin);
   static STM32GPIO imu_accl_int(imu_accl_int_GPIO_Port, imu_accl_int_Pin, EXTI15_10_IRQn);
   static STM32GPIO imu_gyro_int(imu_gyro_int_GPIO_Port, imu_gyro_int_Pin, EXTI15_10_IRQn);
+  static STM32GPIO steer0(steer0_GPIO_Port, steer0_Pin);
+  static STM32GPIO steer1(steer1_GPIO_Port, steer1_Pin);
+  static STM32GPIO steer2(steer2_GPIO_Port, steer2_Pin);
+  static STM32GPIO steer3(steer3_GPIO_Port, steer3_Pin);
 
   // PWM
   static STM32PWM pwm_tim3_ch4(&htim3, TIM_CHANNEL_4, false);
@@ -74,10 +79,15 @@ extern "C" void app_main(void)
   // Hardware registration
   XR_REGISTER(power_manager, LibXR::PowerManager);
 
+  XR_REGISTER(power_5v_en, LibXR::GPIO);
   XR_REGISTER(imu_accl_cs, LibXR::GPIO);
   XR_REGISTER(imu_gyro_cs, LibXR::GPIO);
   XR_REGISTER(imu_accl_int, LibXR::GPIO);
   XR_REGISTER(imu_gyro_int, LibXR::GPIO);
+  XR_REGISTER(steer0, LibXR::GPIO);
+  XR_REGISTER(steer1, LibXR::GPIO);
+  XR_REGISTER(steer2, LibXR::GPIO);
+  XR_REGISTER(steer3, LibXR::GPIO);
 
   XR_REGISTER(pwm_tim3_ch4, LibXR::PWM);
 

@@ -37,6 +37,9 @@ add_executable(${CMAKE_PROJECT_NAME})
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
+# The UART and SPI DMA sections in the linker script use D2 SRAM.
+target_compile_definitions(STM32_Drivers PRIVATE DATA_IN_D2_SRAM)
+
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths

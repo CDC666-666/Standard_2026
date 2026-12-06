@@ -26,6 +26,7 @@ depends:
 #include <cstdint>
 #include <type_traits>
 
+#include "gpio.hpp"
 #include "thread.hpp"
 
 /// 功率控制数组中的电机数量上限
@@ -127,6 +128,7 @@ class Chassis
     ///< High buffer energy threshold (J)
     float rotor_scale_lpf_alpha = 0.2f;  ///< 动态缩放的一阶低通系数
     ///< First-order low-pass coefficient of the dynamic scale
+    float steering_ratio = 8.0f;  ///< 舵向电机减速比（Helm 使用）
   };
 
   /**
@@ -239,24 +241,46 @@ class Chassis
                                 .chassis_cmd_topic_name = "chassis_cmd",
                                 .chassis_ref_topic_name = "chassis_ref",
                                 .gimbal_euler_topic_name = "gimbal_euler"})
+      : Chassis(motor_wheel_0, motor_wheel_1, motor_wheel_2, motor_wheel_3,
+                motor_steer_0, motor_steer_1, motor_steer_2, motor_steer_3, cmd,
+                power_control, referee, task_stack_depth, param, nullptr, nullptr,
+                nullptr, nullptr)
+  {
+  }
+
+  /// 按轮号接入四路光电门。Bind the four photogates in wheel order.
+  Chassis(Motor& motor_wheel_0, Motor& motor_wheel_1, Motor& motor_wheel_2,
+          Motor& motor_wheel_3, Motor* motor_steer_0, Motor* motor_steer_1,
+          Motor* motor_steer_2, Motor* motor_steer_3, CMD& cmd,
+          PowerControl& power_control, Referee& referee, uint32_t task_stack_depth,
+          const Param& param, LibXR::GPIO* photogate_0, LibXR::GPIO* photogate_1,
+          LibXR::GPIO* photogate_2, LibXR::GPIO* photogate_3)
       : chassis_(&motor_wheel_0, &motor_wheel_1, &motor_wheel_2, &motor_wheel_3,
                  motor_steer_0, motor_steer_1, motor_steer_2, motor_steer_3, &cmd,
                  &power_control, &referee, task_stack_depth,
-                 typename ChassisType::ChassisParam{
-                     .wheel_radius = param.chassis_param.wheel_radius,
-                     .wheel_to_center = param.chassis_param.wheel_to_center,
-                     .gravity_height = param.chassis_param.gravity_height,
-                     .reduction_ratio = param.chassis_param.reduction_ratio,
-                     .wheel_resistance = param.chassis_param.wheel_resistance,
-                     .error_compensation = param.chassis_param.error_compensation,
-                     .gravity = param.chassis_param.gravity,
-                     .length = param.chassis_param.length,
-                     .width = param.chassis_param.width,
-                     .rotor_speed_scale = param.chassis_param.rotor_speed_scale,
-                     .rotor_omega_min_scale = param.chassis_param.rotor_omega_min_scale,
-                     .rotor_buffer_low_j = param.chassis_param.rotor_buffer_low_j,
-                     .rotor_buffer_high_j = param.chassis_param.rotor_buffer_high_j,
-                     .rotor_scale_lpf_alpha = param.chassis_param.rotor_scale_lpf_alpha},
+                 [&] {
+                   typename ChassisType::ChassisParam chassis_param{
+                       .wheel_radius = param.chassis_param.wheel_radius,
+                       .wheel_to_center = param.chassis_param.wheel_to_center,
+                       .gravity_height = param.chassis_param.gravity_height,
+                       .reduction_ratio = param.chassis_param.reduction_ratio,
+                       .wheel_resistance = param.chassis_param.wheel_resistance,
+                       .error_compensation = param.chassis_param.error_compensation,
+                       .gravity = param.chassis_param.gravity,
+                       .length = param.chassis_param.length,
+                       .width = param.chassis_param.width,
+                       .rotor_speed_scale = param.chassis_param.rotor_speed_scale,
+                       .rotor_omega_min_scale = param.chassis_param.rotor_omega_min_scale,
+                       .rotor_buffer_low_j = param.chassis_param.rotor_buffer_low_j,
+                       .rotor_buffer_high_j = param.chassis_param.rotor_buffer_high_j,
+                       .rotor_scale_lpf_alpha = param.chassis_param.rotor_scale_lpf_alpha};
+                   if constexpr (std::is_same_v<ChassisType, Helm>)
+                   {
+                     chassis_param.photogate_inputs = {
+                         photogate_0, photogate_1, photogate_2, photogate_3};
+                   }
+                   return chassis_param;
+                 }(),
                  param.pid_follow, param.pid_velocity_x, param.pid_velocity_y,
                  param.pid_omega, param.pid_wheel_speed_0, param.pid_wheel_speed_1,
                  param.pid_wheel_speed_2, param.pid_wheel_speed_3,

@@ -156,6 +156,7 @@ modules:
             rotor_buffer_low_j: 35.0
             rotor_buffer_high_j: 70.0
             rotor_scale_lpf_alpha: 0.3
+            steering_ratio: 1.0  # 全向轮无舵轴，此字段仅供共享配置校验。
           pid_follow: '{.p = 10.0, .cycle = true}'
           pid_velocity_x: '{.p = 300.0}'
           pid_velocity_y: '{.p = 300.0}'
