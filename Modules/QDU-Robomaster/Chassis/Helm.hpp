@@ -10,6 +10,7 @@ depends: []
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 
@@ -86,9 +87,7 @@ class Helm
     ///< High buffer energy threshold (J)
     float rotor_scale_lpf_alpha = 0.2f;  ///< 动态缩放的一阶低通系数
     ///< First-order low-pass coefficient of the dynamic scale
-    float steering_ratio = 8.0f;  ///< 转子每转动此圈数，舵轴转动一圈。
-    // 下标 0～3 对应 wheel0～wheel3，分别通过这些 GPIO 指针读取 steer0～steer3 的电平。
-    std::array<LibXR::GPIO*, 4> photogate_inputs{};
+    LibXR::GPIO* photogate_inputs[4]{};  ///< 按轮号 0～3 排列的光电门输入（steer0～steer3）
   };
   /**
    * @brief 底盘模式。
@@ -340,15 +339,19 @@ class Helm
 
     for (int i = 0; i < 4; i++)
     {
-      if (PARAM.photogate_inputs[i] != nullptr)
-      {
-        photogate_.level[i] = PARAM.photogate_inputs[i]->Read();
-      }
       motor_wheel_[i]->Update();
       motor_steer_[i]->Update();
       motor_wheel_feedback_[i] = motor_wheel_[i]->GetFeedback();
       motor_steer_feedback_[i] = motor_steer_[i]->GetFeedback();
+      photogate_.level[i] = PARAM.photogate_inputs[i]->Read();
+      if (chassis_event_ != ChassisMode::RELAX)
+      {
+        steering_[i].Update(i, motor_steer_feedback_[i], photogate_.level[i]);
+      }
     }
+    INIT_DONE = std::all_of(steering_.begin(), steering_.end(), [](const HelmSteering& axis) {
+      return axis.phase == HelmSteering::Phase::READY;
+    });
   }
 
   /**
@@ -474,7 +477,16 @@ class Helm
    */
   void Helmcontrol()
   {
-    /* 计算目标平移速度 */
+    if (!INIT_DONE && chassis_event_ != ChassisMode::RELAX)
+    {
+      // 等待四个舵轮都取得有效舵角。
+      for (int i = 0; i < 4; ++i)
+      {
+        target_speed_[i] = 0.0f;
+        target_angle_[i] = HelmSteering::ParkAngle(i);
+      }
+      return;
+    }
     switch (chassis_event_)
     {
       case (ChassisMode::RELAX):
@@ -653,8 +665,112 @@ class Helm
   }
 
  private:
+  /** 单个 M3508 舵轴的编码器与光电门标定。俯视顺时针为正，底盘 +Y 为 0 rad。 */
+  struct HelmSteering
+  {
+    enum class Phase
+    {
+      WAIT_FEEDBACK,
+      SEARCH_FIRST_CW,
+      SEARCH_SECOND_CW,
+      READY
+    };
+
+    Phase phase = Phase::WAIT_FEEDBACK;
+    int32_t rounds = 0;             ///< 与参考实现相同，顺时针越过编码器零点时减一。
+    int64_t shaft_count = 0;        ///< 舵轴连续位置，以转子编码器计数表示。
+    int64_t first_edge_count = 0;   // 光电门第一沿的连续计数
+    int64_t second_edge_count = 0;  // 光电门第二沿
+    int64_t park_count = 0;         ///< 死区姿态在连续编码器坐标中的位置。
+    float angle_rad = 0.0f;         ///< 第二个有效边沿当帧起的实际舵角，范围 [-π, π]。
+
+    static constexpr float ParkAngle(int wheel)
+    {
+      return (3 - 2 * wheel) * (static_cast<float>(LibXR::PI) / 4.0f);
+    }
+
+    void Update(int wheel, const Motor::Feedback& feedback, bool clear)
+    {
+      if (feedback.state == 0)  // 首帧到来前，默认位置不能作为多圈计数的起点。
+        return;
+
+      // RM 单圈位置为 ±原始计数对应的弧度，符号取决于电机的 reverse 配置。
+      const uint16_t encoder_count = static_cast<uint16_t>(std::lround(
+          std::fabs(feedback.position) * MOTOR_ENC_RES / static_cast<float>(LibXR::TWO_PI)));
+      // 四个舵轴俯视顺时针时原始计数递减，先换成顺时针递增的单圈计数。
+      const int encoder = (MOTOR_ENC_RES - encoder_count) % MOTOR_ENC_RES;
+
+      if (phase == Phase::WAIT_FEEDBACK)
+      {
+        last_encoder_ = encoder;
+        last_clear_ = clear;
+        shaft_count = encoder;
+        search_peak_count_ = shaft_count;
+        phase = Phase::SEARCH_FIRST_CW;
+        return;
+      }
+
+      const int diff = static_cast<int>(encoder) - last_encoder_;
+      if (diff > MOTOR_ENC_RES / 2)
+        ++rounds;
+      else if (diff < -MOTOR_ENC_RES / 2)
+        --rounds;
+      last_encoder_ = encoder;
+      shaft_count = encoder - static_cast<int64_t>(rounds) * MOTOR_ENC_RES;
+
+      if (phase == Phase::SEARCH_FIRST_CW || phase == Phase::SEARCH_SECOND_CW)
+      {
+        if (shaft_count < search_peak_count_)
+        {
+          // 小幅回弹保留已记录的边沿，继续按回弹前的最高计数判断。
+          if (search_peak_count_ - shaft_count <= 500.0f)
+            return;
+          phase = Phase::SEARCH_FIRST_CW;  // 反向回扫同一条边不能算第二条边。
+        }
+        else if (clear != last_clear_)
+        {
+          if (phase == Phase::SEARCH_FIRST_CW)
+          {
+            first_edge_count = shaft_count;
+            phase = Phase::SEARCH_SECOND_CW;
+          }
+          else if (shaft_count > first_edge_count)
+          {
+            second_edge_count = shaft_count;
+            const auto midpoint = first_edge_count + (second_edge_count - first_edge_count) / 2;
+            const bool clockwise_when_clear = wheel % 2 != 0;            // 上一电平就是两沿之间的电平。通光时舵 1/3 顺时针偏移，舵 0/2 逆时针偏移。
+            const bool clockwise_offset = last_clear_ == clockwise_when_clear;
+            park_count = midpoint + static_cast<int>(MOTOR_ENC_RES * 8.0f) / (clockwise_offset ? 4 : -4);
+            phase = Phase::READY;
+          }
+          else
+          {
+            return;  // 同一计数上的光电跳变保留已记录的第一条边。
+          }
+        }
+        search_peak_count_ = shaft_count;
+        last_clear_ = clear;
+      }
+
+      if (phase == Phase::READY)
+      {
+        const auto relative = (shaft_count - park_count) % static_cast<int>(MOTOR_ENC_RES * 8.0f);
+        const float relative_rad = relative * (static_cast<float>(LibXR::TWO_PI) / MOTOR_ENC_RES) / 8.0f;
+        const float error = LibXR::CycleValue<float>(relative_rad) - 0.0f;
+        angle_rad = LibXR::CycleValue<float>(ParkAngle(wheel) + error) - 0.0f;
+      }
+    }
+
+   private:
+    uint16_t last_encoder_ = 0;
+    bool last_clear_ = false;
+    int64_t search_peak_count_ = 0;
+  };
+
   const ChassisParam PARAM;
   Photogate photogate_{};
+  std::array<HelmSteering, 4> steering_{};
+  bool INIT_DONE = false;  ///< 四个舵轮均已标定出实际舵角。
 
   float target_vx_ = 0.0f;
   float target_vy_ = 0.0f;

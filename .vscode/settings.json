@@ -18,5 +18,6 @@
     ],
     "cmake.configureArgs": [
         "-DCMAKE_COMMAND=cube-cmake"
-    ]
+    ],
+    "emberprobe.sampleFrequencyHz": 30
 }

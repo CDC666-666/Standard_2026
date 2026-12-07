@@ -128,7 +128,6 @@ class Chassis
     ///< High buffer energy threshold (J)
     float rotor_scale_lpf_alpha = 0.2f;  ///< 动态缩放的一阶低通系数
     ///< First-order low-pass coefficient of the dynamic scale
-    float steering_ratio = 8.0f;  ///< 舵向电机减速比（Helm 使用）
   };
 
   /**
@@ -276,8 +275,10 @@ class Chassis
                        .rotor_scale_lpf_alpha = param.chassis_param.rotor_scale_lpf_alpha};
                    if constexpr (std::is_same_v<ChassisType, Helm>)
                    {
-                     chassis_param.photogate_inputs = {
-                         photogate_0, photogate_1, photogate_2, photogate_3};
+                     chassis_param.photogate_inputs[0] = photogate_0;
+                     chassis_param.photogate_inputs[1] = photogate_1;
+                     chassis_param.photogate_inputs[2] = photogate_2;
+                     chassis_param.photogate_inputs[3] = photogate_3;
                    }
                    return chassis_param;
                  }(),

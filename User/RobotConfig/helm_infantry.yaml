@@ -217,7 +217,6 @@ modules:
             rotor_buffer_low_j: 35.0
             rotor_buffer_high_j: 70.0
             rotor_scale_lpf_alpha: 0.2
-            steering_ratio: 8.0
           pid_follow: '{.p = 1.0, .cycle = true}'
           pid_velocity_x: '{.k = 0.0015, .p = 14.0}'
           pid_velocity_y: '{.k = 0.0015, .p = 14.0}'
@@ -258,7 +257,7 @@ modules:
               {"cmd", CMD::CMD_EVENT_LOST_CTRL,  "chassis", Helm::ChassisMode::RELAX},
 
               {"dr16", DR16::SwitchPos::DR16_SW_L_POS_TOP, "chassis", Helm::ChassisMode::RELAX},
-              {"dr16", DR16::SwitchPos::DR16_SW_L_POS_MID, "chassis", Helm::ChassisMode::FOLLOW},
+              {"dr16", DR16::SwitchPos::DR16_SW_L_POS_MID, "chassis", Helm::ChassisMode::INDEPENDENT},
               {"dr16", DR16::SwitchPos::DR16_SW_L_POS_BOT, "chassis", Helm::ChassisMode::ROTOR},
               {"dr16", DR16::Key::KEY_Q,                  "chassis", Helm::ChassisMode::FOLLOW},
               {"dr16", DR16::Key::KEY_E,                  "chassis", Helm::ChassisMode::ROTOR},
