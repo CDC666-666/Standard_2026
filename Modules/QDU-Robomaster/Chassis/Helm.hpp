@@ -340,9 +340,14 @@ class Helm
     for (int i = 0; i < 4; i++)
     {
       motor_wheel_[i]->Update();
-      motor_steer_[i]->Update();
+      const auto steer_status = motor_steer_[i]->Update();
       motor_wheel_feedback_[i] = motor_wheel_[i]->GetFeedback();
       motor_steer_feedback_[i] = motor_steer_[i]->GetFeedback();
+      if (steer_status != LibXR::ErrorCode::OK || PARAM.photogate_inputs[i] == nullptr)
+      {
+        motor_steer_feedback_[i].state = 0;  // 本周期反馈不可用，保留该轮标定。
+        continue;
+      }
       photogate_.level[i] = PARAM.photogate_inputs[i]->Read();
       if (chassis_event_ != ChassisMode::RELAX)
       {
@@ -378,7 +383,13 @@ class Helm
   void SetMode(uint32_t mode)
   {
     mutex_.Lock();
-    chassis_event_ = static_cast<ChassisMode>(mode);
+    const auto next_mode = static_cast<ChassisMode>(mode);
+    if (chassis_event_ == ChassisMode::RELAX && next_mode != ChassisMode::RELAX)
+    {
+      steering_ = {};
+      INIT_DONE = false;
+    }
+    chassis_event_ = next_mode;
     pid_omega_.Reset();
     pid_velocity_x_.Reset();
     pid_velocity_y_.Reset();
@@ -479,11 +490,16 @@ class Helm
   {
     if (!INIT_DONE && chassis_event_ != ChassisMode::RELAX)
     {
-      // 等待四个舵轮都取得有效舵角。
       for (int i = 0; i < 4; ++i)
       {
+        motor_reverse_[i] = false;
         target_speed_[i] = 0.0f;
+        wheel_out_[i] = 0.0f;
         target_angle_[i] = HelmSteering::ParkAngle(i);
+        if (motor_steer_feedback_[i].state == 0)
+          steer_out_[i] = 0.0f;
+        else
+          steer_out_[i] = pid_steer_speed_[i].Calculate(1.5 * 8.0f, motor_steer_feedback_[i].omega, dt_);
       }
       return;
     }
@@ -582,18 +598,18 @@ class Helm
     }
 
     /* 舵向差超过 90 度时反转轮电机, 减少舵向转动 */
-    // for (int i = 0; i < 4; i++)
-    // {
-    //   if (fabs(LibXR::CycleValue(motor_steer_feedback_[i].abs_angle - zero_[i]) -
-    //            target_angle_[i]) > M_PI_2)
-    //   {
-    //     motor_reverse_[i] = true;
-    //   }
-    //   else
-    //   {
-    //     motor_reverse_[i] = false;
-    //   }
-    // }
+    for (int i = 0; i < 4; i++)
+    {
+      if (fabs(target_angle_[i] - 
+           steering_[i].angle_rad) > static_cast<float>(LibXR::PI / 2.0))
+      {
+        motor_reverse_[i] = true;
+      }
+      else
+      {
+        motor_reverse_[i] = false;
+      }
+    }
 
     /* 根据反转状态计算轮电机和舵向电机输出 */
     for (int i = 0; i < 4; i++)
@@ -603,25 +619,26 @@ class Helm
         wheel_out_[i] = pid_wheel_speed_[i].Calculate(
             -target_speed_[i], motor_wheel_feedback_[i].velocity, dt_);
 
-        // steer_angle_[i] = pid_steer_angle_[i].Calculate(
-        //     LibXR::CycleValue<float>(target_angle_[i] + static_cast<float>(M_PI) +
-        //                              zero_[i]),
-        //     motor_steer_feedback_[i].abs_angle, dt_);
-        // steer_out_[i] = pid_steer_speed_[i].Calculate(
-        //     steer_angle_[i],
-        //     motor_steer_feedback_[i].velocity * static_cast<float>(LibXR::TWO_PI) / 60.0f,
-        //     dt_);
+        steer_angle_[i] = pid_steer_angle_[i].Calculate(
+            steering_[i].angle_rad + ((target_angle_[i] + static_cast<float>(LibXR::PI)) -
+                                      steering_[i].angle_rad),
+            steering_[i].angle_rad, dt_);
+        steer_out_[i] = pid_steer_speed_[i].Calculate(
+            steer_angle_[i] * 8.0f,
+            motor_steer_feedback_[i].velocity * static_cast<float>(LibXR::TWO_PI) / 60.0f,
+            dt_);
       }
       else
       {
-        // wheel_out_[i] = pid_wheel_speed_[i].Calculate(
-        //     target_speed_[i], motor_wheel_feedback_[i].velocity, dt_);
-        // steer_angle_[i] = pid_steer_angle_[i].Calculate(
-        //     target_angle_[i] + zero_[i], motor_steer_feedback_[i].abs_angle, dt_);
-        // steer_out_[i] = pid_steer_speed_[i].Calculate(
-        //     steer_angle_[i],
-        //     motor_steer_feedback_[i].velocity * static_cast<float>(LibXR::TWO_PI) / 60.0f,
-        //     dt_);
+        wheel_out_[i] = pid_wheel_speed_[i].Calculate(
+            target_speed_[i], motor_wheel_feedback_[i].velocity, dt_);
+        steer_angle_[i] = pid_steer_angle_[i].Calculate(
+            steering_[i].angle_rad + (target_angle_[i] - steering_[i].angle_rad),
+            steering_[i].angle_rad, dt_);
+        steer_out_[i] = pid_steer_speed_[i].Calculate(
+            steer_angle_[i] * 8.0f,
+            motor_steer_feedback_[i].velocity * static_cast<float>(LibXR::TWO_PI) / 60.0f,
+            dt_);
       }
     }
   }
@@ -639,9 +656,6 @@ class Helm
         wheel_out_[i] = std::clamp(power_control_data_.new_output_current_3508[i] /
                                        M3508_NM_TO_LSB_RATIO * PARAM.reduction_ratio,
                                    -4.4f, 4.4f);
-        // steer_out_[i] = static_cast<float>(std ::clamp(
-        //     power_control_data_.new_output_current_6020[i] / GM6020_NM_TO_LSB_RATIO * 1.0,
-        //     -2.5, 2.5));
       }
     }
 
@@ -653,7 +667,7 @@ class Helm
     {
       for (int i = 0; i < 4; i++)
       {
-        motor_wheel_cmd_[i].torque = std::clamp(wheel_out_[i], -4.4f, 4.4f);
+        motor_wheel_cmd_[i].torque = INIT_DONE ? std::clamp(wheel_out_[i], -4.4f, 4.4f) : 0.0f;
         motor_steer_cmd_[i].torque = std::clamp(steer_out_[i], -2.5f, 2.5f);
       }
       for (int i = 0; i < 4; i++)
@@ -786,6 +800,7 @@ class Helm
 
   /* 轮与舵向电机的输出 */
   float wheel_out_[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+  float steer_angle_[4]{};  ///< 舵向角度环输出的舵轴目标速度 (rad/s)。
   float steer_out_[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
   float motor_max_speed_ = 9000.0;

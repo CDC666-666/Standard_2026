@@ -142,7 +142,7 @@ modules:
       - can_bus: can1
       - param:
           model: RMMotor::Model::MOTOR_M3508
-          reverse: true
+          reverse: false
           feedback_id: 514
   - module: QDU-Robomaster/RMMotor
     id: motor_wheel_3
@@ -158,7 +158,7 @@ modules:
       - can_bus: can2
       - param:
           model: RMMotor::Model::MOTOR_M3508
-          reverse: false
+          reverse: true
           feedback_id: 515
   - module: QDU-Robomaster/RMMotor
     id: motor_steer_1
@@ -166,7 +166,7 @@ modules:
       - can_bus: can1
       - param:
           model: RMMotor::Model::MOTOR_M3508
-          reverse: false
+          reverse: true
           feedback_id: 515
   - module: QDU-Robomaster/RMMotor
     id: motor_steer_2
@@ -174,7 +174,7 @@ modules:
       - can_bus: can1
       - param:
           model: RMMotor::Model::MOTOR_M3508
-          reverse: false
+          reverse: true
           feedback_id: 513
   - module: QDU-Robomaster/RMMotor
     id: motor_steer_3
@@ -182,7 +182,7 @@ modules:
       - can_bus: can2
       - param:
           model: RMMotor::Model::MOTOR_M3508
-          reverse: false
+          reverse: true
           feedback_id: 513
   - module: QDU-Robomaster/Chassis
     id: helm_chassis
@@ -225,14 +225,14 @@ modules:
           pid_wheel_speed_1: '{.k = 0.001, .p = 5.0}'
           pid_wheel_speed_2: '{.k = 0.001, .p = 5.0}'
           pid_wheel_speed_3: '{.k = 0.001, .p = 5.0}'
-          pid_steer_angle_0: '{.p = 50.0, .cycle = false}'
-          pid_steer_angle_1: '{.p = 50.0, .cycle = false}'
-          pid_steer_angle_2: '{.p = 50.0, .cycle = false}'
-          pid_steer_angle_3: '{.p = 50.0, .cycle = false}'
-          pid_steer_speed_0: '{.p = 0.15}'
-          pid_steer_speed_1: '{.p = 0.15}'
-          pid_steer_speed_2: '{.p = 0.15}'
-          pid_steer_speed_3: '{.p = 0.15}'
+          pid_steer_angle_0: '{.p = 3.0, .cycle = false}'
+          pid_steer_angle_1: '{.p = 3.0, .cycle = false}'
+          pid_steer_angle_2: '{.p = 3.0, .cycle = false}'
+          pid_steer_angle_3: '{.p = 3.0, .cycle = false}'
+          pid_steer_speed_0: '{.p = 0.05}'
+          pid_steer_speed_1: '{.p = 0.05}'
+          pid_steer_speed_2: '{.p = 0.05}'
+          pid_steer_speed_3: '{.p = 0.05}'
           thread_priority: LibXR::Thread::Priority::HIGH
           chassis_cmd_topic_name: "chassis_cmd"
           chassis_ref_topic_name: "chassis_ref"
