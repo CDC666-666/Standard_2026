@@ -11,3 +11,4 @@ modules:
 - QDU-Robomaster/Chassis@same-or-dev
 - QDU-Robomaster/Gimbal@same-or-dev
 - QDU-Robomaster/EventBinder@same-or-dev
+- QDU-Robomaster/InfantryLauncher@same-or-dev

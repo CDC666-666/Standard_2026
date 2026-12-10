@@ -1,0 +1,5 @@
+BasedOnStyle: Google
+# Keep assignment/calculation expressions on one physical line as requested.
+ColumnLimit: 0
+IndentWidth: 2
+UseTab: Never

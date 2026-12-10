@@ -11,6 +11,8 @@ requests:
   ref: same-or-dev
 - id: QDU-Robomaster/Gimbal
   ref: same-or-dev
+- id: QDU-Robomaster/InfantryLauncher
+  ref: same-or-dev
 - id: QDU-Robomaster/PowerControl
   ref: same-or-dev
 - id: QDU-Robomaster/Referee
@@ -66,6 +68,13 @@ modules:
     resolved_ref: dev
     ref_kind: branch
     commit: 0dd0ca73d4944b26299e2fb58ff3c82631902788
+  QDU-Robomaster/InfantryLauncher:
+    repo: https://github.com/QDU-Robomaster/InfantryLauncher.git
+    source: https://qdu-robomaster.github.io/qdu-future-modules/index.yaml
+    requested: same-or-dev
+    resolved_ref: master
+    ref_kind: branch
+    commit: 857d18828877165286a19099181e34184db591e6
   QDU-Robomaster/Motor:
     repo: https://github.com/QDU-Robomaster/Motor.git
     source: https://qdu-robomaster.github.io/qdu-future-modules/index.yaml

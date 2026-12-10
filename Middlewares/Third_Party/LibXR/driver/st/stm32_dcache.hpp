@@ -56,6 +56,11 @@ inline void STM32_CallDCacheByAddr(FunctionType function, void* addr, int32_t ds
 inline void STM32_CleanDCacheByAddr(const void* addr, size_t size)
 {
 #if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
+  if ((SCB->CCR & SCB_CCR_DC_Msk) == 0U)
+  {
+    __DSB();  // Complete pending writes before DMA takes ownership.
+    return;
+  }
   auto* raw = const_cast<void*>(addr);
   const auto dsize = static_cast<int32_t>(size);
   STM32_CallDCacheByAddr(&SCB_CleanDCache_by_Addr, raw, dsize);
@@ -72,6 +77,11 @@ inline void STM32_CleanDCacheByAddr(const void* addr, size_t size)
 inline void STM32_InvalidateDCacheByAddr(const void* addr, size_t size)
 {
 #if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
+  if ((SCB->CCR & SCB_CCR_DC_Msk) == 0U)
+  {
+    __DSB();
+    return;
+  }
   auto* raw = const_cast<void*>(addr);
   const auto dsize = static_cast<int32_t>(size);
   STM32_CallDCacheByAddr(&SCB_InvalidateDCache_by_Addr, raw, dsize);

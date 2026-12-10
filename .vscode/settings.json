@@ -1,4 +1,7 @@
 {
+    "cmake.environment": {
+        "PATH": "D:/Apps/Clion/CLion 2025.3.3/bin/ninja/win/x64;D:/Apps/arm-gnu-toolchain-15.2.rel1-mingw-w64-x86_64-arm-none-eabi/bin;${env:PATH}"
+    },
     "cortex-debug.openocdPath": "C:\\msys64\\mingw64\\bin\\openocd.EXE",
     "cmake.cmakePath": "cube-cmake",
     "cmake.useCMakePresets": "always",

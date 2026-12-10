@@ -241,10 +241,58 @@ modules:
       - photogate_1: '&steer1'
       - photogate_2: '&steer2'
       - photogate_3: '&steer3'
+  # Upstream CAN2 / 0x201-0x203: conflicts with helm chassis motors; compile-only.
+  - module: QDU-Robomaster/RMMotor
+    id: motor_trig
+    args:
+      - can_bus: can2
+      - param:
+          model: RMMotor::Model::MOTOR_M2006
+          reverse: false
+          feedback_id: 513
+  - module: QDU-Robomaster/RMMotor
+    id: motor_fric_front_left
+    args:
+      - can_bus: can2
+      - param:
+          model: RMMotor::Model::MOTOR_M3508
+          reverse: true
+          feedback_id: 514
+  - module: QDU-Robomaster/RMMotor
+    id: motor_fric_front_right
+    args:
+      - can_bus: can2
+      - param:
+          model: RMMotor::Model::MOTOR_M3508
+          reverse: false
+          feedback_id: 515
+  - module: QDU-Robomaster/InfantryLauncher
+    id: launcher
+    args:
+      - motor_fric_0: motor_fric_front_left
+      - motor_fric_1: motor_fric_front_right
+      - motor_trig: motor_trig
+      - cmd: cmd
+      - referee: '&ref'
+      - param:
+          task_stack_depth: 1536
+          pid_param_trig_angle: '{.p = 40.0}'
+          pid_param_trig_speed: '{.p = 0.15}'
+          pid_param_fric_speed_0: '{.k = 0.8, .p = 0.0008, .out_limit = 0.6}'
+          pid_param_fric_speed_1: '{.k = 0.8, .p = 0.0008, .out_limit = 0.6}'
+          launcher_param:
+            fric1_setpoint_speed: 5800.0
+            target_bullet_speed: 21.0
+            bullet_speed_tolerance: 1.0
+            trig_gear_ratio: 36.0
+            num_trig_tooth: 10
+          thread_priority: LibXR::Thread::Priority::HIGH
+          launcher_cmd_topic_name: "launcher_cmd"
+          launcher_ref_topic_name: "launcher_ref"
   - module: QDU-Robomaster/EventBinder
     id: event_binder
     args:
-      - modules: '{{"dr16", dr16}, {"cmd", cmd}, {"chassis", helm_chassis}, {"gimbal", gimbal}}'
+      - modules: '{{"dr16", dr16}, {"cmd", cmd}, {"chassis", helm_chassis}, {"gimbal", gimbal}, {"launcher", launcher}}'
       - event_binding_groups: >-
           {{
             {
@@ -263,7 +311,12 @@ modules:
               {"dr16", DR16::Key::KEY_E,                  "chassis", Helm::ChassisMode::ROTOR},
 
               {"dr16", DR16::SwitchPos::DR16_SW_L_POS_TOP, "gimbal", GimbalEvent::SET_MODE_RELAX},
-              {"dr16", DR16::SwitchPos::DR16_SW_L_POS_MID, "gimbal", GimbalEvent::SET_MODE_COMMON}
+              {"dr16", DR16::SwitchPos::DR16_SW_L_POS_MID, "gimbal", GimbalEvent::SET_MODE_COMMON},
+
+              {"dr16", DR16::SwitchPos::DR16_SW_L_POS_TOP, "launcher", InfantryLauncher::LauncherEvent::SET_FRICMODE_RELAX},
+              {"dr16", DR16::SwitchPos::DR16_SW_R_POS_TOP, "launcher", InfantryLauncher::LauncherEvent::SET_FRICMODE_SAFE},
+              {"dr16", DR16::SwitchPos::DR16_SW_R_POS_MID, "launcher", InfantryLauncher::LauncherEvent::SET_FRICMODE_SAFE},
+              {"dr16", DR16::SwitchPos::DR16_SW_R_POS_BOT, "launcher", InfantryLauncher::LauncherEvent::SET_FRICMODE_READY}
             }
           }}
 settings:
