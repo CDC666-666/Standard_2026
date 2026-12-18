@@ -3,3 +3,5 @@ sources:
     priority: 0
   - url: https://raw.githubusercontent.com/QDU-Robomaster/qdu-future-modules/d369e0b1c492881011f1e681fb69d01202025932/index.yaml
     priority: 0
+  - url: https://raw.githubusercontent.com/CDC666-666/czu-robomaster-modules/main/index.yaml
+    priority: 0

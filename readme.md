@@ -7,6 +7,7 @@
 | 想了解什么 | 从这里开始 |
 | --- | --- |
 | 两种底盘各自装配哪些模块 | [舵轮步兵配置](User/RobotConfig/helm_infantry.yaml) · [全向轮步兵配置](User/RobotConfig/omni_infantry_3.yaml) |
+| 双板 CAN3 台架心跳（阶段 A，无电机输出） | [BoardLink 协议、双板构建和验收](BoardLink.md) |
 | 主控如何初始化并把外设交给应用 | [应用入口](User/app_main.cpp) · [LibXR 板级配置](User/libxr_config.yaml) |
 | 哪些引脚、时钟和外设由 CubeMX 配置 | [MC02.ioc](MC02.ioc) |
 | 如何查某个模块的实现及其来源版本 | [模块源码](Modules/) · [XRobot 锁文件](xrobot.lock) |

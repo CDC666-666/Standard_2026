@@ -12,3 +12,4 @@ modules:
 - QDU-Robomaster/Gimbal@same-or-dev
 - QDU-Robomaster/EventBinder@same-or-dev
 - QDU-Robomaster/InfantryLauncher@same-or-dev
+- CZU-Robomaster/BoardLink@main

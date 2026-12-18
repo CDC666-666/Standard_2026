@@ -1,0 +1,10 @@
+# Stage A bench image. CAN3 heartbeat only, no actuators.
+modules:
+  - module: CZU-Robomaster/BoardLink
+    id: board_link
+    args:
+      - can_bus: can3
+      - role: BoardLinkProtocol::Role::CHASSIS
+      - task_stack_depth: 2048
+settings:
+  monitor_sleep_ms: 100
