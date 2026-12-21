@@ -6,6 +6,7 @@
 
 | 想了解什么 | 从这里开始 |
 | --- | --- |
+| 过洞步兵的机械结构、轮号、折叠约束和反馈含义 | [机械 README · 底盘 v2](机械README.md) |
 | 两种底盘各自装配哪些模块 | [舵轮步兵配置](User/RobotConfig/helm_infantry.yaml) · [全向轮步兵配置](User/RobotConfig/omni_infantry_3.yaml) |
 | 双板 CAN3 台架心跳（阶段 A，无电机输出） | [BoardLink 协议、双板构建和验收](BoardLink.md) |
 | 主控如何初始化并把外设交给应用 | [应用入口](User/app_main.cpp) · [LibXR 板级配置](User/libxr_config.yaml) |

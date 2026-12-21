@@ -44,7 +44,6 @@ class BoardLink
     thread_.Create(this, Run, "BoardLink", task_stack_depth, LibXR::Thread::Priority::MEDIUM);
   }
 
-  // A stalled heartbeat task must not leave a permanently true status.
   bool Online() const
   {
     if (!online_.load(std::memory_order_acquire))
