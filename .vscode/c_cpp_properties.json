@@ -1,11 +1,42 @@
 {
+    "env": {
+        "libxr": "${workspaceFolder}/Middlewares/Third_Party/LibXR",
+        "freertos": "${workspaceFolder}/Middlewares/Third_Party/FreeRTOS/Source"
+    },
     "configurations": [
         {
             "name": "STM32",
             "compileCommands": "${workspaceFolder}/build/Debug/compile_commands.json",
-            "intelliSenseMode": "windows-msvc-x64",
-            "cStandard": "gnu23",
-            "cppStandard": "gnu++17"
+            "compilerPath": "arm-none-eabi-g++",
+            "compilerArgs": ["-mcpu=cortex-m7", "-mfpu=fpv5-d16", "-mfloat-abi=hard"],
+            "intelliSenseMode": "windows-gcc-arm",
+            "cStandard": "gnu11",
+            "cppStandard": "gnu++20",
+            "defines": [
+                "DEBUG", "STM32H723xx", "USE_HAL_DRIVER", "USE_PWR_LDO_SUPPLY",
+                "EIGEN_NO_IO", "LIBXR_DEBUG_BUILD", "LIBXR_SYSTEM_freertos=True",
+                "LIBXR_SINGLE_CORE=1", "LIBXR_DEFAULT_SCALAR=double",
+                "LIBXR_LOG_LEVEL=4", "LIBXR_LOG_OUTPUT_LEVEL=4", "XR_LOG_MESSAGE_MAX_LEN=64"
+            ],
+            "includePath": [
+                "${workspaceFolder}/Core/Inc",
+                "${workspaceFolder}/Drivers/STM32H7xx_HAL_Driver/Inc",
+                "${workspaceFolder}/Drivers/STM32H7xx_HAL_Driver/Inc/Legacy",
+                "${freertos}/include",
+                "${freertos}/CMSIS_RTOS_V2",
+                "${freertos}/portable/GCC/ARM_CM4F",
+                "${workspaceFolder}/Drivers/CMSIS/RTOS2/Include",
+                "${workspaceFolder}/Drivers/CMSIS/Device/ST/STM32H7xx/Include",
+                "${workspaceFolder}/Drivers/CMSIS/Include",
+                "${libxr}/driver/st",
+                "${libxr}/system/freertos",
+                "${libxr}/src/system",
+                "${libxr}/src/structure/queue",
+                "${libxr}/src/**",
+                "${libxr}/lib/Eigen",
+                "${workspaceFolder}/Modules/**",
+                "${workspaceFolder}/User"
+            ]
         }
     ],
     "version": 4
