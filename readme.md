@@ -6,9 +6,10 @@
 
 | 想了解什么 | 从这里开始 |
 | --- | --- |
-| 过洞步兵的机械结构、轮号、折叠约束和反馈含义 | [机械 README · 底盘 v2](机械README.md) |
+| DT7 如何切换模式、回中和边走边折叠 | [整车控制方案（需求已确认，待实现）](开发日志.md#dt7-control) |
+| 过洞步兵的机械结构、轮号、折叠约束和反馈含义 | [底盘 v2 机械说明](开发日志.md#mechanics) |
 | 两种底盘各自装配哪些模块 | [舵轮步兵配置](User/RobotConfig/helm_infantry.yaml) · [全向轮步兵配置](User/RobotConfig/omni_infantry_3.yaml) |
-| 双板 CAN3 台架心跳（阶段 A，无电机输出） | [BoardLink 协议、双板构建和验收](BoardLink.md) |
+| 双板 CAN3 单帧控制、14 位 Yaw 相对角与底盘话题 `chassis_control` | [BoardLink 接口、双板构建和验收](开发日志.md#boardlink) |
 | 主控如何初始化并把外设交给应用 | [应用入口](User/app_main.cpp) · [LibXR 板级配置](User/libxr_config.yaml) |
 | 哪些引脚、时钟和外设由 CubeMX 配置 | [MC02.ioc](MC02.ioc) |
 | 如何查某个模块的实现及其来源版本 | [模块源码](Modules/) · [XRobot 锁文件](xrobot.lock) |

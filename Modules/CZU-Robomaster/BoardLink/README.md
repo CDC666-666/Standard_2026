@@ -1,149 +1,63 @@
 # BoardLink
 
-双板 CAN 心跳与链路监测 / Inter-board CAN heartbeat and link monitoring
+[BoardLink.hpp](BoardLink.hpp) 在 CAN3 上用一帧传输同一周期的底盘运动量、模式和 Yaw 相对角。两块板共用一份代码，通信线程周期为 2 ms。**新旧报文布局不兼容，两块板需同步升级。**
 
-## 1. 模块作用 / Purpose
+| 板子 | 本地 Topic | CAN3 |
+| --- | --- | --- |
+| [云台板](../../../User/RobotConfig/helm_gimbal.yaml) | 订阅 `board_link_control`（`BoardLink::Control`）和 `yawmotor_angle`（`float`，rad） | 每周期发送 `0x101`，接收 `0x102` |
+| [底盘板](../../../User/RobotConfig/helm_chassis.yaml) | 每周期只发布 `chassis_control`（`BoardLink::ChassisData`） | 接收 `0x101`，只对新到且未过期的指令回复 `0x102` |
 
-BoardLink 在云台板和底盘板之间交换 CAN 心跳。每块板发送自己的心跳序号，同时回显最近收到的对端序号。通过检查回显，本端可以判断对方是否也收到了自己的心跳。
+目前两份配置用于通信联调。上板装配了 Yaw DMMotor 和 BoardLink，尚无控制和角度发布者。下板只装配 BoardLink，尚未接入 Helm。仅使用这两份配置时，两板可通过全零 `RELAX` 指令和应答建链。
 
-- `Online()` 返回本端的双向在线判定结果。
-- `OnMonitor()` 读取 CAN 控制器的错误状态。独立的心跳线程负责收发和在线判定。
+## 报文
 
-模块只用于链路诊断，不发送运动指令，也不负责失联停车。
+使用经典 CAN 标准数据帧。指令 `0x101` 固定 8 字节，按小端顺序编码。
 
-BoardLink exchanges CAN heartbeats between the gimbal and chassis boards. Each board sends its own sequence number and echoes the latest sequence number received from its peer. The echo lets each board check whether its peer also received its heartbeats.
+| 字节 | 内容 | 编码 |
+| --- | --- | --- |
+| B0～1 | vx | 有符号 16 位，乘 10000 后四舍五入 |
+| B2～3 | vy | 同上 |
+| B4～5 | wz | 同上 |
+| B6 和 B7 的低 6 位 | yaw | 一圈 16384 格，零点对应码值 0，解码范围为 [−π, π) |
+| B7 的高 2 位 | mode | 0 RELAX、1 INDEPENDENT、2 FOLLOW、3 ROTOR |
 
-- `Online()` returns the local assessment of two-way connectivity.
-- `OnMonitor()` reads the CAN controller error state. A dedicated thread handles heartbeats and checks connectivity.
+Yaw 先按一圈取余，再按最近角度格编码，分辨率约 0.02197°。例如 `vx=0.3, vy=-0.5, wz=0.125, mode=FOLLOW, yaw=π/2` 编码为 `B8 0B 78 EC E2 04 00 90`。主动指令 `RELAX` 的三个运动量清零，保留有效角度。
 
-The Module provides link diagnostics only. It sends no motion commands and does not stop the robot on link loss.
+应答 `0x102` 是 **DLC 为 0 的标准数据帧**。包括 `RELAX` 在内，每个周期至多对最新一条有效指令应答一次。协议没有在线位、独立心跳、序号匹配或额外角度帧。Yaw 电机的控制和反馈由上板 DMMotor 在同一条 CAN3 上直接收发。
 
-## 2. 通信协议 / Protocol
+## 本地接口
 
-| 项目 | 约定 |
-| --- | --- |
-| CAN 类型 | Classic CAN |
-| 帧格式 | 11 位标准数据帧 |
-| 数据长度 | 8 字节 |
-| 字节序 | 小端 |
-| 发送周期 | 每端 2 ms（500 Hz） |
-| 云台板 → 底盘板 | `0x110` |
-| 底盘板 → 云台板 | `0x111` |
-
-两端使用相同的心跳帧格式，偏移从 0 开始。
-
-| 偏移 | 字段 | 类型 | 含义 |
-| ---: | --- | --- | --- |
-| 0 | 帧标识 | `uint8_t` | 固定为 `0x42` |
-| 1 | 协议版本 | `uint8_t` | 固定为 `0x01` |
-| 2 | 发送端角色 | `uint8_t` | 云台板为 `0x01`，底盘板为 `0x02` |
-| 3 | 状态标志 | `uint8_t` | `bit0` 为 `echo_valid`，`bit1` 为发送端的 `online`，其余位为 0 |
-| 4 | `sequence` | `uint16_t` | 本端序号，从 0 开始，每次发送成功入队后加 1 |
-| 6 | `echo` | `uint16_t` | 最近接受的对端序号，仅在 `echo_valid` 置位时有效 |
-
-云台板尚未收到对端心跳时，首帧为 `0x110`，数据为 `42 01 01 00 00 00 00 00`。稳定双向通信时，两端的字节 3 均为 `0x03`，序号和回显随帧更新。序号从 `65535` 回绕到 `0`，在 500 Hz 下约每 131 秒回绕一次。
-
-| Item | Convention |
-| --- | --- |
-| CAN type | Classic CAN |
-| Frame format | Standard data frame with an 11-bit identifier |
-| Data length | 8 bytes |
-| Byte order | Little endian |
-| Transmit period | 2 ms per board (500 Hz) |
-| Gimbal → chassis | `0x110` |
-| Chassis → gimbal | `0x111` |
-
-Both boards use the same heartbeat format. Byte offsets start at 0.
-
-| Offset | Field | Type | Meaning |
-| ---: | --- | --- | --- |
-| 0 | Frame marker | `uint8_t` | Fixed at `0x42` |
-| 1 | Protocol version | `uint8_t` | Fixed at `0x01` |
-| 2 | Sender role | `uint8_t` | `0x01` for the gimbal board, `0x02` for the chassis board |
-| 3 | Flags | `uint8_t` | `bit0` is `echo_valid`, `bit1` is the sender's `online` state. All other bits are zero. |
-| 4 | `sequence` | `uint16_t` | Local sequence number, initially 0. Increments after each successful enqueue. |
-| 6 | `echo` | `uint16_t` | Latest accepted peer sequence number, valid only when `echo_valid` is set |
-
-If the gimbal board has yet to receive a heartbeat, its first frame has ID `0x110` and payload `42 01 01 00 00 00 00 00`. During stable two-way communication, byte 3 is `0x03` on both boards and the sequence and echo values advance. The sequence number wraps from `65535` to `0` about every 131 seconds at 500 Hz.
-
-## 3. 在线判定 / Online Detection
-
-模块启动时处于离线状态。接收回调检查帧类型、ID、数据长度、帧标识、版本、角色和保留位，记录本地接收时间，通过 `LibXR::LatestSnapshot` 将最新的有效心跳交给线程。线程可能跳过中间帧，仅凭序号跳变无法确定总线丢帧。
-
-- 本端保存最近 16 次成功入队的序号和时间。对端序号须向前推进，且两次递增的有效回显各自匹配距今不足 20 ms 的本端入队记录，`Online()` 才返回 `true`。
-- 从最近一次得到有效回显的本端心跳入队时刻算起，满 20 ms 后 `Online()` 返回 `false`。重复、倒序或过期的回显不会延长在线时间。
-- 连续 20 ms 未接受新的对端心跳时，模块清除对端序号基准，允许对端重启后从 0 重新计数。协议没有跨重启的会话号，执行器控制需另行检查指令时效并处理重新使能。
-
-The Module starts offline. The receive callback checks the frame type, ID, length, marker, version, role and reserved bits. It records the local arrival time and passes the latest valid heartbeat to the thread through `LibXR::LatestSnapshot`. The thread can skip intermediate samples, so a sequence gap alone does not establish CAN frame loss.
-
-- Each board records the sequence number and time of the last 16 heartbeats it queued. The peer sequence must advance. Two advancing echoes must each match a local frame queued less than 20 ms ago before `Online()` returns `true`.
-- `Online()` returns `false` once 20 ms have elapsed since the board queued the most recently echoed heartbeat. Duplicate, out-of-order and stale echoes do not extend this deadline.
-- After 20 ms without a new accepted peer heartbeat, the Module clears the peer sequence baseline so a restarted peer can resume at 0. The protocol has no session identifier across restarts. Actuator control must check command freshness and handle re-enabling separately.
-
-## 4. 构造接口 / Constructor
+上板控制模块按实际控制源状态发布目标。即使摇杆不动，也应定期发布仍然有效的目标。
 
 ```cpp
-BoardLink(LibXR::CAN& can_bus,
-          BoardLinkProtocol::Role role = BoardLinkProtocol::Role::GIMBAL,
-          uint32_t task_stack_depth = 2048);
+static auto control = LibXR::Topic::CreateTopic<BoardLink::Control>("board_link_control");
+BoardLink::Control target{.vx = 0.3f, .vy = -0.5f, .wz = 0.125f,
+                          .mode = BoardLink::Mode::FOLLOW};
+control.Publish(target);
 ```
 
-依赖参数
+[Gimbal](../../QDU-Robomaster/Gimbal/Gimbal.hpp#L289) 负责从 Yaw 反馈角度中减去机械零点，发布 `yawmotor_angle`。两路输入各使用一个发布上下文。下板控制模块可按下面的方式订阅完整目标，订阅和首次等待在控制循环之前完成。
 
-- `can_bus` 为 BSP 通过 `XR_REGISTER` 注册的 `LibXR::CAN` 对象。构造时根据本端角色注册对端标准帧 ID 的接收回调。
+```cpp
+LibXR::Topic::ASyncSubscriber<BoardLink::ChassisData> sub("chassis_control");
+sub.StartWaiting();
 
-配置参数
-
-- `role` 指定本端角色，默认 `BoardLinkProtocol::Role::GIMBAL`。底盘板使用 `BoardLinkProtocol::Role::CHASSIS`。
-- `task_stack_depth` 指定心跳线程栈大小，默认 2048 字节。线程优先级为 `LibXR::Thread::Priority::MEDIUM`。
-
-Dependencies
-
-- `can_bus` is the `LibXR::CAN` object registered by the BSP with `XR_REGISTER`. The constructor registers a receive callback for the peer's standard frame ID based on the local role.
-
-Configuration parameters
-
-- `role` selects the local role and defaults to `BoardLinkProtocol::Role::GIMBAL`. Use `BoardLinkProtocol::Role::CHASSIS` on the chassis board.
-- `task_stack_depth` sets the heartbeat thread stack size in bytes and defaults to 2048. The thread runs at `LibXR::Thread::Priority::MEDIUM`.
-
-## 5. Topic
-
-无 / None
-
-## 6. 配置示例 / Configuration Example
-
-云台板的应用 YAML 如下。`can_bus` 填写 BSP 注册的 CAN 名称。底盘板将 `role` 改为 `BoardLinkProtocol::Role::CHASSIS`，两块板分别生成固件。`monitor_sleep_ms` 控制 XRobot 调用 `OnMonitor()` 的间隔，心跳周期由 `BoardLinkProtocol::PERIOD_MS` 决定。
-
-The following application YAML configures the gimbal board. Set `can_bus` to a CAN name registered by the BSP. Change `role` to `BoardLinkProtocol::Role::CHASSIS` for the chassis board and generate each image separately. The `monitor_sleep_ms` setting controls how often XRobot calls `OnMonitor()`. The heartbeat period is set by `BoardLinkProtocol::PERIOD_MS`.
-
-```yaml
-modules:
-  - module: CZU-Robomaster/BoardLink
-    id: board_link
-    args:
-      - can_bus: can3
-      - role: BoardLinkProtocol::Role::GIMBAL
-      - task_stack_depth: 2048
-settings:
-  monitor_sleep_ms: 100
+// 在底盘控制循环中读取。
+if (sub.Available())
+{
+  const auto target = sub.GetData();
+  sub.StartWaiting();
+  // 同一份 target 提供 vx、vy、wz、mode 和 yaw。
+}
 ```
 
-## 7. 依赖与硬件 / Dependencies and Hardware
+接入 [Helm](../../QDU-Robomaster/Chassis/Helm.hpp#L96) 时按模式名称映射。Helm 的 ROTOR、FOLLOW 顺序与线上编码相反，不能直接转换枚举数值。控制模块还应监测本地 Topic 是否停止更新。BoardLink 线程停止时，无法再主动发布失控目标。
 
-模块使用 XRobot Manifest V2，依赖 LibXR 的线程、时基、CAN 回调及 `LatestSnapshot`，无其他 XRobot 模块依赖。
+## 周期与保护
 
-两块板的 CAN 接口须使用相同的波特率。MC02 示例使用 CAN3，波特率为 1 Mbit/s。双方每秒合计发送 1000 帧，按每帧 120 bit 估算约占总线带宽的 12%。实际负载受位填充、重传和调度影响。阶段 A 仅发送心跳，`0x101`～`0x105` 预留给后续数据。
+- CAN 和输入 Topic 回调用 `LatestSnapshot` 保存最新样本与本地到达时间。首次 `OnMonitor()` 启动通信线程，后续监测 CAN 错误。发送调用 LibXR 的 `AddMessage()`，每帧只尝试入队一次。
+- 上板先 `Update()`、`CheckLink()`，再 `UpdateTopic()`、`Pack()`、`Send()`。应答、运动目标、角度任一路未到或年龄达到 20 ms，均发送全零 `RELAX`。运动量超出 −3.2768～3.2767、模式无效或输入非有限时同样回退到全零。
+- 下板先更新并检查链路，再 `Unpack()`、`Publish()`、`SendAck()`。未收到指令或距最后一帧已达 20 ms 时，每周期发布全零 `RELAX`，停止应答。收到新鲜指令即可恢复。
+- `Online()` 仅反映本板最近一次已处理的 CAN 接收是否仍有效。一次短暂中断如果在下次线程运行前已经恢复，最新快照可能覆盖这段空档。连续收到相同值也会刷新时间，数据源需要自行识别遥控器和电机掉线。
 
-The Module uses XRobot Manifest V2 and requires LibXR threads, timekeeping, CAN callbacks and `LatestSnapshot`. It has no other XRobot Module dependencies.
-
-Both CAN interfaces must use the same bit rate. The MC02 example uses CAN3 at 1 Mbit/s. Together the boards send 1,000 frames per second. At an estimated 120 bits per frame, they use about 12% of the bus capacity. Actual load depends on bit stuffing, retransmissions and scheduling. Stage A sends only heartbeats and reserves IDs `0x101` through `0x105` for future data.
-
-MC02 已内置模块源码，无需重复安装。在新 BSP 中使用 XRobot 下载和管理模块时，可在工程根目录执行以下命令。已添加 [CZU 模块源](https://github.com/CDC666-666/czu-robomaster-modules) 时跳过第一行。
-
-For a new BSP where XRobot manages module checkouts, run the following commands from the project root. Skip the first command if the [CZU module source](https://github.com/CDC666-666/czu-robomaster-modules) is already configured. MC02 already includes the module sources.
-
-```sh
-xrobot source add-source https://raw.githubusercontent.com/CDC666-666/czu-robomaster-modules/main/index.yaml --priority 0
-xrobot module add CZU-Robomaster/BoardLink@main
-xrobot setup
-```
+[主机测试](../../../../Other/tests/BoardLink/boardlink_test.cpp) · [构建与测试](../../../开发日志.md#boardlink-build) · [台架验收](../../../开发日志.md#boardlink-bench)

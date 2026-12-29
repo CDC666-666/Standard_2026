@@ -1,10 +1,14 @@
-# Stage A bench image. CAN3 heartbeat only, no actuators.
+# 底盘板每 2 ms 发布一份 BoardLink::ChassisData，底盘控制模块待接入。
 modules:
   - module: CZU-Robomaster/BoardLink
     id: board_link
     args:
       - can_bus: can3
-      - role: BoardLinkProtocol::Role::CHASSIS
-      - task_stack_depth: 2048
+      - param:
+          role: BoardLink::Role::CHASSIS
+          task_stack_depth: 2048
+          control_topic: nullptr
+          yaw_topic: nullptr
+          chassis_topic: "chassis_control"
 settings:
   monitor_sleep_ms: 100
