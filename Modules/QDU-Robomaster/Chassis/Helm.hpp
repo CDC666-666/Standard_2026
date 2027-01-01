@@ -295,6 +295,9 @@ class Helm
       if (cmd_suber.Available())
       {
         helm->cmd_data_ = cmd_suber.GetData();
+        helm->cmd_data_.x = -helm->cmd_data_.x;
+        helm->cmd_data_.y = -helm->cmd_data_.y;
+        helm->cmd_data_.z = -helm->cmd_data_.z;
         cmd_suber.StartWaiting();
       }
 
