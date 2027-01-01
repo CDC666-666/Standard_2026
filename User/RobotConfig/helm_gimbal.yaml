@@ -1,5 +1,61 @@
-# 云台板直接通过 CAN3 控制 Yaw，双板通信共用同一条总线。
+# 云台板直接控制 Pitch（CAN2）和 Yaw（CAN3），Yaw 与 BoardLink 共用 CAN3。
 modules:
+  - module: QDU-Robomaster/CMD
+    id: cmd
+    args:
+      - mode: CMD::Mode::CMD_OP_CTRL
+      - chassis_cmd_topic_name: "chassis_cmd"
+      - gimbal_cmd_topic_name: "gimbal_cmd"
+      - launcher_cmd_topic_name: "launcher_cmd"
+  - module: QDU-Robomaster/DR16
+    id: dr16
+    args:
+      - uart: uart5
+      - cmd: cmd
+      - param:
+          task_stack_depth_uart: 1536
+          thread_priority_uart: LibXR::Thread::Priority::MEDIUM
+  - module: xrobot-org/BMI088
+    id: bmi088
+    args:
+      - accl_cs: imu_accl_cs
+      - gyro_cs: imu_gyro_cs
+      - gyro_int: imu_gyro_int
+      - spi: spi2
+      - heater_pwm: pwm_tim3_ch4
+      - database: database
+      - ramfs: ramfs
+      - param:
+          gyro_freq: BMI088::GyroFreq::GYRO_2000HZ_BW532HZ
+          accl_freq: BMI088::AcclFreq::ACCL_1600HZ
+          gyro_range: BMI088::GyroRange::DEG_2000DPS
+          accl_range: BMI088::AcclRange::ACCL_24G
+          # 安装方向四元数 (w, x, y, z) / mounting rotation quaternion (w, x, y, z)
+          rotation: '{1.0, 0.0, 0.0, 0.0}'
+          pid_param: '{.p = 0.01, .i = 0.0, .d = 0.0, .out_limit = 0.05}'
+          gyro_topic_name: "gimbal_gyro"
+          accl_topic_name: "gimbal_accl"
+          target_temperature: 40
+          task_stack_depth: 2048
+  - module: xrobot-org/MadgwickAHRS
+    id: ahrs
+    args:
+      - ramfs: ramfs
+      - param:
+          beta: 0.05
+          gyro_topic_name: "gimbal_gyro"
+          accl_topic_name: "gimbal_accl"
+          quaternion_topic_name: "gimbal_quat"
+          euler_topic_name: "gimbal_euler"
+          task_stack_depth: 2048
+  - module: QDU-Robomaster/DMMotor
+    id: motor_pit
+    args:
+      - can_bus: can2
+      - param:
+          model: DMMotor::Model::MOTOR_DM4310
+          reverse: false
+          can_id: 5
   - module: QDU-Robomaster/DMMotor
     id: motor_yaw
     args:
@@ -8,6 +64,38 @@ modules:
           model: DMMotor::Model::MOTOR_DM4310
           reverse: false
           can_id: 6
+  - module: QDU-Robomaster/Gimbal
+    id: gimbal
+    args:
+      - cmd: cmd
+      - motor_pit: motor_pit
+      - motor_yaw: motor_yaw
+      - referee: nullptr
+      - param:
+          task_stack_depth: 1536
+          pid_yaw_angle: '{.p = 4.0, .cycle = true}'
+          pid_yaw_omega: '{.p = 0.4}'
+          pid_pit_angle: '{.p = 4.5, .cycle = true}'
+          pid_pit_omega: '{.p = 0.18, .d = 0.00}'
+          # Pitch 编码器软限位（rad）：以 pit_zero 为中心，两侧各 45°。
+          pit_max_angle: 3.777090
+          pit_min_angle: 2.206294
+          pit_lc: 0.0
+          pit_theta: 0.0
+          yaw_k: 0.0
+          j_pit: 0.0
+          j_yaw: 0.0
+          # 双 DM4310 机械中位的编码器角度（rad），2026-12-11 实测。
+          pit_zero: 2.991692
+          yaw_zero: 0.414278
+          patrol_range: 0.0
+          patrol_omega: 0.0
+          reverse_flag: true
+          thread_priority: LibXR::Thread::Priority::HIGH
+          euler_topic_name: "gimbal_euler"
+          gyro_topic_name: "gimbal_gyro"
+          gimbal_cmd_topic_name: "gimbal_cmd"
+  # Gimbal 已发布相对角。待接入 BoardLink::Control 发布者，当前仅发送 RELAX。
   - module: CZU-Robomaster/BoardLink
     id: board_link
     args:
@@ -18,5 +106,21 @@ modules:
           control_topic: "board_link_control"
           yaw_topic: "yawmotor_angle"
           chassis_topic: nullptr
+  - module: QDU-Robomaster/EventBinder
+    id: event_binder
+    args:
+      - modules: '{{"dr16", dr16}, {"cmd", cmd}, {"gimbal", gimbal}}'
+      - event_binding_groups: >-
+          {{
+            {
+              {"dr16", DR16::SwitchPos::DR16_SW_R_POS_MID, "cmd", CMD::Mode::CMD_OP_CTRL},
+              {"dr16", DR16::SwitchPos::DR16_SW_R_POS_BOT, "cmd", CMD::Mode::CMD_AUTO_CTRL},
+              {"dr16", DR16::Key::KEY_R_PRESS,            "cmd", CMD::Mode::CMD_AUTO_CTRL},
+              {"dr16", DR16::Key::KEY_R_RELEASE,          "cmd", CMD::Mode::CMD_OP_CTRL},
+
+              {"dr16", DR16::SwitchPos::DR16_SW_L_POS_TOP, "gimbal", GimbalEvent::SET_MODE_RELAX},
+              {"dr16", DR16::SwitchPos::DR16_SW_L_POS_MID, "gimbal", GimbalEvent::SET_MODE_COMMON}
+            }
+          }}
 settings:
   monitor_sleep_ms: 100

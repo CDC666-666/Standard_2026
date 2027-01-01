@@ -1,4 +1,4 @@
-# 底盘板每 2 ms 发布一份 BoardLink::ChassisData，底盘控制模块待接入。
+# 底盘板的 CAN1、CAN2 电机分配和舵轮参数沿用 helm_infantry.yaml。
 modules:
   - module: CZU-Robomaster/BoardLink
     id: board_link
@@ -10,5 +10,197 @@ modules:
           control_topic: nullptr
           yaw_topic: nullptr
           chassis_topic: "chassis_control"
+  # Chassis<Helm> 构造仍需 CMD 引用。此处不接 DR16，也不绑定本地模式事件。
+  - module: QDU-Robomaster/CMD
+    id: cmd
+    args:
+      - mode: CMD::Mode::CMD_OP_CTRL
+      - chassis_cmd_topic_name: "chassis_cmd"
+      - gimbal_cmd_topic_name: "gimbal_cmd"
+      - launcher_cmd_topic_name: "launcher_cmd"
+  - module: QDU-Robomaster/Referee
+    id: ref
+    args:
+      - uart: usart1
+      - cmd: nullptr
+      - param:
+          task_stack_depth_uart: 1536
+          baudrate: 115200
+          referee_chassis_tp_name: "chassis_ref"
+          referee_launcher_tp_name: "launcher_ref"
+          referee_robot_game_tp_name: "robot_game_ref"
+          referee_radar_tp_name: "radar_ref"
+          thread_priority_uart: LibXR::Thread::Priority::MEDIUM
+  - module: xrobot-org/BMI088
+    id: bmi088
+    args:
+      - accl_cs: imu_accl_cs
+      - gyro_cs: imu_gyro_cs
+      - gyro_int: imu_gyro_int
+      - spi: spi2
+      - heater_pwm: pwm_tim3_ch4
+      - database: database
+      - ramfs: ramfs
+      - param:
+          gyro_freq: BMI088::GyroFreq::GYRO_2000HZ_BW532HZ
+          accl_freq: BMI088::AcclFreq::ACCL_1600HZ
+          gyro_range: BMI088::GyroRange::DEG_2000DPS
+          accl_range: BMI088::AcclRange::ACCL_24G
+          # 安装方向四元数 (w, x, y, z) / mounting rotation quaternion (w, x, y, z)
+          rotation: '{1.0, 0.0, 0.0, 0.0}'
+          pid_param: '{.p = 0.01, .i = 0.0, .d = 0.0, .out_limit = 0.05}'
+          gyro_topic_name: "gimbal_gyro"
+          accl_topic_name: "gimbal_accl"
+          target_temperature: 40
+          task_stack_depth: 2048
+  - module: xrobot-org/MadgwickAHRS
+    id: ahrs
+    args:
+      - ramfs: ramfs
+      - param:
+          beta: 0.05
+          gyro_topic_name: "gimbal_gyro"
+          accl_topic_name: "gimbal_accl"
+          quaternion_topic_name: "gimbal_quat"
+          euler_topic_name: "gimbal_euler"
+          task_stack_depth: 2048
+  - module: QDU-Robomaster/SuperPower
+    id: superpower
+    args:
+      - can_bus: can1
+      - chassis_ref_topic_name: "chassis_ref"
+  - module: QDU-Robomaster/PowerControl
+    id: power_control
+    args:
+      - super_power: superpower
+      - is_helm: true
+      - chassis_static_power_loss: 5.5
+      - motor_count_3508: 4
+      - motor_count_6020: 0 # Helm power control covers the drive motors.
+  - module: QDU-Robomaster/RMMotor
+    id: motor_wheel_0
+    args:
+      - can_bus: can2
+      - param:
+          model: RMMotor::Model::MOTOR_M3508
+          reverse: false
+          feedback_id: 516
+  - module: QDU-Robomaster/RMMotor
+    id: motor_wheel_1
+    args:
+      - can_bus: can1
+      - param:
+          model: RMMotor::Model::MOTOR_M3508
+          reverse: false
+          feedback_id: 516
+  - module: QDU-Robomaster/RMMotor
+    id: motor_wheel_2
+    args:
+      - can_bus: can1
+      - param:
+          model: RMMotor::Model::MOTOR_M3508
+          reverse: false
+          feedback_id: 514
+  - module: QDU-Robomaster/RMMotor
+    id: motor_wheel_3
+    args:
+      - can_bus: can2
+      - param:
+          model: RMMotor::Model::MOTOR_M3508
+          reverse: false
+          feedback_id: 514
+  - module: QDU-Robomaster/RMMotor
+    id: motor_steer_0
+    args:
+      - can_bus: can2
+      - param:
+          model: RMMotor::Model::MOTOR_M3508
+          reverse: true
+          feedback_id: 515
+  - module: QDU-Robomaster/RMMotor
+    id: motor_steer_1
+    args:
+      - can_bus: can1
+      - param:
+          model: RMMotor::Model::MOTOR_M3508
+          reverse: true
+          feedback_id: 515
+  - module: QDU-Robomaster/RMMotor
+    id: motor_steer_2
+    args:
+      - can_bus: can1
+      - param:
+          model: RMMotor::Model::MOTOR_M3508
+          reverse: true
+          feedback_id: 513
+  - module: QDU-Robomaster/RMMotor
+    id: motor_steer_3
+    args:
+      - can_bus: can2
+      - param:
+          model: RMMotor::Model::MOTOR_M3508
+          reverse: true
+          feedback_id: 513
+  # 待适配 chassis_control（BoardLink::ChassisData）。现有 Helm 仍等待本地 yawmotor_angle。
+  - module: QDU-Robomaster/Chassis
+    id: helm_chassis
+    template_args:
+      - Helm
+    args:
+      - motor_wheel_0: motor_wheel_0
+      - motor_wheel_1: motor_wheel_1
+      - motor_wheel_2: motor_wheel_2
+      - motor_wheel_3: motor_wheel_3
+      - motor_steer_0: '&motor_steer_0'
+      - motor_steer_1: '&motor_steer_1'
+      - motor_steer_2: '&motor_steer_2'
+      - motor_steer_3: '&motor_steer_3'
+      - cmd: cmd
+      - power_control: power_control
+      - referee: ref
+      - task_stack_depth: 2048
+      - param:
+          chassis_param:
+            wheel_radius: 0.07
+            wheel_to_center: 0.31
+            gravity_height: 0.0
+            reduction_ratio: 14
+            wheel_resistance: 0.0
+            error_compensation: 0.0
+            gravity: 83.692
+            length: 0.0
+            width: 0.0
+            rotor_speed_scale: 0.95
+            rotor_omega_min_scale: 0.55
+            rotor_buffer_low_j: 35.0
+            rotor_buffer_high_j: 70.0
+            rotor_scale_lpf_alpha: 0.2
+          pid_follow: '{.p = 1.0, .cycle = true}'
+          pid_velocity_x: '{.k = 0.0015, .p = 14.0}'
+          pid_velocity_y: '{.k = 0.0015, .p = 14.0}'
+          pid_omega: '{.k = 0.15, .p = 30.0, .cycle = true}'
+          pid_wheel_speed_0: '{.k = 0.001, .p = 5.0}'
+          pid_wheel_speed_1: '{.k = 0.001, .p = 5.0}'
+          pid_wheel_speed_2: '{.k = 0.001, .p = 5.0}'
+          pid_wheel_speed_3: '{.k = 0.001, .p = 5.0}'
+          # 0 左后、1 右后、2 右前、3 左前。角度环输出限幅为舵轴 rad/s，转子目标再乘 8。
+          # 两环配对调整。转速为零且未限幅时，单位舵角误差的力矩请求为 8 × 角度 P × 速度 P。
+          pid_steer_angle_0: '{.p = 9.5, .out_limit = 5.3, .cycle = false}'
+          pid_steer_angle_1: '{.p = 9.7, .out_limit = 5.2, .cycle = false}'
+          pid_steer_angle_2: '{.p = 9.9, .out_limit = 5.2, .cycle = false}'
+          pid_steer_angle_3: '{.p = 8.7, .out_limit = 5.8, .cycle = false}'
+          # 左前保留抑制驻车振荡的速度 P。搜零共用各轮速度 P，目标为 12 rad/s。
+          pid_steer_speed_0: '{.p = 0.037}'
+          pid_steer_speed_1: '{.p = 0.039}'
+          pid_steer_speed_2: '{.p = 0.035}'
+          pid_steer_speed_3: '{.p = 0.027}'
+          thread_priority: LibXR::Thread::Priority::HIGH
+          chassis_cmd_topic_name: "chassis_cmd"
+          chassis_ref_topic_name: "chassis_ref"
+          gimbal_euler_topic_name: "gimbal_euler"
+      - photogate_0: '&steer0'
+      - photogate_1: '&steer1'
+      - photogate_2: '&steer2'
+      - photogate_3: '&steer3'
 settings:
   monitor_sleep_ms: 100
