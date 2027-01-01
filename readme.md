@@ -43,18 +43,18 @@ cmake --build --preset Debug
 
 ## 步兵发射机构
 
-两套车型均装配 `InfantryLauncher`、两个 M3508 摩擦轮电机和一个 M2006 拨弹电机，订阅现有 `launcher_cmd`、`launcher_ref`。模块使用 [InfantryLauncher@857d188](https://github.com/QDU-Robomaster/InfantryLauncher/tree/857d18828877165286a19099181e34184db591e6)，配置逐字段沿用 [bsp-dev-c 固定版本的步兵模板](https://github.com/QDU-Robomaster/bsp-dev-c/blob/c7a6c1057d72bf945e52e0a19cdd79c659da84de/User/RobotConfig/omni_infantry_3.yaml)。原有 13 个依赖锁记录保持不变；构建和车型切换命令同上。`User/xrobot.yaml` 仍是没有执行器的最小配置。
+[全向轮版](User/RobotConfig/omni_infantry_3.yaml#L209)装配 `InfantryLauncher`、两个 M3508 摩擦轮电机和一个 M2006 拨弹电机，订阅现有 `launcher_cmd`、`launcher_ref`。模块使用 [InfantryLauncher@857d188](https://github.com/QDU-Robomaster/InfantryLauncher/tree/857d18828877165286a19099181e34184db591e6)，配置逐字段沿用 [bsp-dev-c 固定版本的步兵模板](https://github.com/QDU-Robomaster/bsp-dev-c/blob/c7a6c1057d72bf945e52e0a19cdd79c659da84de/User/RobotConfig/omni_infantry_3.yaml)。原有 13 个依赖锁记录保持不变；构建和车型切换命令同上。`User/xrobot.yaml` 仍是没有执行器的最小配置。
 
 模板设置为摩擦轮初始目标 5800 rpm、目标弹速 21 m/s、弹速容差 1 m/s、拨弹减速比 36、10 齿、线程栈 1536 B。PID、方向及以下 CAN 配置均保留上游值，尚未按本车标定。
 
-| 发射电机 | 总线 / 反馈 ID | 方向 | 舵轮配置中冲突的电机 |
+| 发射电机 | 总线 / 反馈 ID | 方向 | 舵轮版中占用该 ID 的底盘电机 |
 | --- | --- | --- | --- |
 | `motor_trig` / M2006 | CAN2 / `0x201` | 正向 | `motor_steer_3` |
 | `motor_fric_front_left` / M3508 | CAN2 / `0x202` | 反向 | `motor_wheel_3` |
 | `motor_fric_front_right` / M3508 | CAN2 / `0x203` | 正向 | `motor_steer_0` |
 
-**按用户选择保留上述 CAN2 冲突，当前舵轮加发射配置仅用于软件编译验证，不用于实车。** 相同 ID 的对象还会共享 `0x200` 控制帧槽位，因此底盘与发射控制会争用输出；需要另行确定总线或电机 ID 后才能上车。全向轮配置没有上述 ID 冲突，也未完成实物验证。
+**[单板舵轮版](User/RobotConfig/helm_infantry.yaml)已移除发射机构、三台发射电机和相关遥控事件。** CAN2 的 `0x201～0x203` 及对应的 `0x200` 控制槽位由上表中的底盘电机独占。CMD 和 Referee 保留共用话题，未创建发射任务。两种车型均需实物验证。
 
-新增事件与上游 DR16 配置一致：左拨杆 TOP 放松发射机构，右拨杆 TOP/MID 为 SAFE、BOT 为 READY。右拨杆 BOT 同时使 CMD 进入 AUTO；该模式要求 AI 与遥控命令同时允许开火，而当前工程没有装配 HostData。因此 READY 只表示摩擦轮就绪，不能视为遥控单独开火的完整链路。此轮没有增加 AI 输入或改变上游操纵逻辑。
+全向轮版沿用上游 DR16 发射事件。左拨杆 TOP 放松发射机构，右拨杆 TOP/MID 为 SAFE、BOT 为 READY。右拨杆 BOT 同时使 CMD 进入 AUTO；该模式要求 AI 与遥控命令同时允许开火，而当前工程没有装配 HostData。因此 READY 只表示摩擦轮就绪，不能视为遥控单独开火的完整链路。此轮没有增加 AI 输入或改变上游操纵逻辑。
 
 源码仍保留上游限制：拨弹单发步进角固定为 `2π/10`；裁判订阅没有新增数据过期保护；发射线程没有利用电机 `Update()` 的返回值阻断输出。已有失控事件、热量控制不能替代本车反馈、掉线和机械验证。配置来源、依赖校验和构建结果见[接入记录](开发日志.md#launcher-integration-20261210)。
