@@ -3,6 +3,8 @@ version: 1
 requests:
 - id: CZU-Robomaster/BoardLink
   ref: main
+- id: CZU-Robomaster/RGMotor
+  ref: main
 - id: QDU-Robomaster/Chassis
   ref: same-or-dev
 - id: QDU-Robomaster/DMMotor
@@ -35,6 +37,13 @@ modules:
     resolved_ref: main
     ref_kind: branch
     commit: 02b684f1a1ee24b7bc4287b3825a6f5a824fa2c0
+  CZU-Robomaster/RGMotor:
+    repo: https://github.com/CDC666-666/RGMotor.git
+    source: https://raw.githubusercontent.com/CDC666-666/czu-robomaster-modules/main/index.yaml
+    requested: main
+    resolved_ref: main
+    ref_kind: branch
+    commit: d51da754e61a6d34ae39c2b0485f1e7589e6a0d9
   QDU-Robomaster/CMD:
     repo: https://github.com/QDU-Robomaster/CMD.git
     source: https://qdu-robomaster.github.io/qdu-future-modules/index.yaml
