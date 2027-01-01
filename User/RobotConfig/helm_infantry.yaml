@@ -227,14 +227,17 @@ modules:
           pid_wheel_speed_1: '{.k = 0.001, .p = 5.0}'
           pid_wheel_speed_2: '{.k = 0.001, .p = 5.0}'
           pid_wheel_speed_3: '{.k = 0.001, .p = 5.0}'
-          pid_steer_angle_0: '{.p = 3.0, .cycle = false}'
-          pid_steer_angle_1: '{.p = 3.0, .cycle = false}'
-          pid_steer_angle_2: '{.p = 3.0, .cycle = false}'
-          pid_steer_angle_3: '{.p = 3.0, .cycle = false}'
-          pid_steer_speed_0: '{.p = 0.05}'
-          pid_steer_speed_1: '{.p = 0.05}'
-          pid_steer_speed_2: '{.p = 0.05}'
-          pid_steer_speed_3: '{.p = 0.05}'
+          # 0 左后、1 右后、2 右前、3 左前。角度环输出限幅为舵轴 rad/s，转子目标再乘 8。
+          # 两环配对调整。转速为零且未限幅时，单位舵角误差的力矩请求为 8 × 角度 P × 速度 P。
+          pid_steer_angle_0: '{.p = 9.5, .out_limit = 5.3, .cycle = false}'
+          pid_steer_angle_1: '{.p = 9.7, .out_limit = 5.2, .cycle = false}'
+          pid_steer_angle_2: '{.p = 9.9, .out_limit = 5.2, .cycle = false}'
+          pid_steer_angle_3: '{.p = 8.7, .out_limit = 5.8, .cycle = false}'
+          # 左前保留抑制驻车振荡的速度 P。搜零共用各轮速度 P，目标为 12 rad/s。
+          pid_steer_speed_0: '{.p = 0.037}'
+          pid_steer_speed_1: '{.p = 0.039}'
+          pid_steer_speed_2: '{.p = 0.035}'
+          pid_steer_speed_3: '{.p = 0.027}'
           thread_priority: LibXR::Thread::Priority::HIGH
           chassis_cmd_topic_name: "chassis_cmd"
           chassis_ref_topic_name: "chassis_ref"
